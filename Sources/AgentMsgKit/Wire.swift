@@ -1,0 +1,96 @@
+import Foundation
+
+/// What the `agentde-msg` server (in an agent's tab) asks the app over its socket, one JSON line each way. The app
+/// works out who's asking from the connection itself (the peer's process, and the tab it runs in), never from
+/// anything in the request, so one tab can't speak for another.
+public struct WireRequest: Codable, Equatable {
+    /// "list", "send", "read", "close", or "take" (the hook: open messages not yet handed over, marked delivered).
+    public var op: String
+    public var to: String?
+    public var text: String?
+    public var replyTo: String?
+    public var id: String?
+    public init(op: String, to: String? = nil, text: String? = nil, replyTo: String? = nil, id: String? = nil) {
+        self.op = op; self.to = to; self.text = text; self.replyTo = replyTo; self.id = id
+    }
+}
+
+public struct WireResponse: Codable, Equatable {
+    public var ok: Bool
+    public var text: String
+    public init(ok: Bool, text: String) { self.ok = ok; self.text = text }
+}
+
+public enum Wire {
+    /// The app's socket, named in each tab's environment.
+    public static let socketVariable = "AGENTDE_MSG_SOCKET"
+
+    /// The socket to ask: the one the tab names, else the app's usual one (`~/.config/<its data folder>/msg.sock`,
+    /// from the app this binary ships in), so tabs whose shell predates agentde-msg reach it too. Who's asking is
+    /// still decided by the app, from the caller's process.
+    public static func socketPath(environment: [String: String] = ProcessInfo.processInfo.environment,
+                                  dataFolder: String? = Bundle.main.object(forInfoDictionaryKey: "AgentDEDataFolder") as? String,
+                                  home: String = NSHomeDirectory()) -> String {
+        if let named = environment[socketVariable], !named.isEmpty { return named }
+        return home + "/.config/" + (dataFolder ?? "agentde") + "/msg.sock"
+    }
+    public static let messageLimit = 2000
+
+    /// Asks the app once. Nil when there's no app listening (it isn't running, or this isn't one of its tabs).
+    public static func ask(_ request: WireRequest, socket path: String, timeout: TimeInterval = 5) -> WireResponse? {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        guard var address = unixAddress(path) else { return nil }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0, let data = try? JSONEncoder().encode(request) else { return nil }
+        guard writeAll(fd, data + Data([0x0A])) else { return nil }
+        guard let line = readLine(fd) else { return nil }
+        return try? JSONDecoder().decode(WireResponse.self, from: line)
+    }
+
+    public static func unixAddress(_ path: String) -> sockaddr_un? {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            for (i, byte) in bytes.enumerated() { buffer[i] = byte }
+            buffer[bytes.count] = 0
+        }
+        return address
+    }
+
+    public static func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            var offset = 0
+            while offset < raw.count {
+                let n = write(fd, raw.baseAddress! + offset, raw.count - offset)
+                if n <= 0 { return false }
+                offset += n
+            }
+            return true
+        }
+    }
+
+    /// Bytes up to the first newline (at most 1 MB).
+    public static func readLine(_ fd: Int32) -> Data? {
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while result.count < 1 << 20 {
+            let n = read(fd, &buffer, buffer.count)
+            if n <= 0 { return result.isEmpty ? nil : result }
+            if let newline = buffer[0..<n].firstIndex(of: 0x0A) {
+                result.append(contentsOf: buffer[0..<newline])
+                return result
+            }
+            result.append(contentsOf: buffer[0..<n])
+        }
+        return nil
+    }
+}
