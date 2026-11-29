@@ -77,17 +77,20 @@ struct NameTests {
 
 @Suite("Routing")
 struct RoutingTests {
-    /// When both sides know the session, it decides: after /clear the tab's new conversation doesn't get the old one's
-    /// mail, and mail to a conversation follows it to another tab. Without a session, the tab decides.
-    @Test func theSessionDecidesWhenBothKnowIt() {
+    /// A message is the agent's if its tab or its conversation matches, so a session id that changed never strands it
+    /// (seen live: a `codex exec` the tab's Codex started wrote its own session for the tab, and m454 was lost).
+    /// Delivery prefers where the conversation runs now.
+    @Test func eitherTheTabOrTheConversationMatches() {
         let store = tempStore()
         let sender = agent("T9", "sender", session: "s9")
-        let m = store.add("hi", from: sender, to: agent("T1", "fix login", session: "old"), replyTo: nil, at: Date())
-        #expect(!m.isFor(tab: "T1", session: "new"))          // /clear in the same tab
-        #expect(m.isFor(tab: "T5", session: "old"))           // resumed in another tab
-        #expect(Desk.recipientTab(of: m, in: [agent("T1", "fix login", session: "new")]) == nil)
+        let m = store.add("hi", from: sender, to: agent("T1", "cdx", session: "stray"), replyTo: nil, at: Date())
+        #expect(m.isFor(tab: "T1", session: "main"))           // the session read for the tab was wrong
+        #expect(m.isFor(tab: "T5", session: "stray"))          // the conversation resumed elsewhere
+        #expect(!m.isFor(tab: "T5", session: "other"))
+        #expect(Desk.recipientTab(of: m, in: [agent("T1", "cdx", session: "main")])?.tab == "T1")
+        #expect(Desk.recipientTab(of: m, in: [agent("T1", "cdx", session: "main"), agent("T5", "x", session: "stray")])?.tab == "T5")
         let early = store.add("hi", from: sender, to: agent("T3", "devenv_agy"), replyTo: nil, at: Date())
-        #expect(early.isFor(tab: "T3", session: "learned-later"))   // sent before its hook reported a session
+        #expect(early.isFor(tab: "T3", session: "learned-later"))
     }
 }
 

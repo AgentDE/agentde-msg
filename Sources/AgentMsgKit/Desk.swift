@@ -44,7 +44,8 @@ public enum Desk {
                 guard let original = store.message(replyTo), original.isFor(tab: sender.tab, session: sender.session) else {
                     return WireResponse(ok: false, text: "You have no message \(replyTo). read lists yours.")
                 }
-                recipient = agents.first { original.isFrom(tab: $0.tab, session: $0.session) }
+                recipient = agents.first { original.fromSession != nil && $0.session == original.fromSession }
+                    ?? agents.first { $0.tab == original.fromTab }
                     ?? AgentEntry(tab: original.fromTab, session: original.fromSession, name: original.fromName, kind: "", present: false, busy: false)
             } else {
                 switch Agents.resolve(request.to ?? "", in: agents) {
@@ -78,9 +79,8 @@ public enum Desk {
         return result
     }
 
-    /// The tab a message's recipient is in now: where its session runs, else the tab it was sent to (when that tab's
-    /// agent hasn't moved on to another session).
+    /// The tab a message's recipient is in now: where its conversation runs, else the tab it was sent to.
     public static func recipientTab(of m: Message, in agents: [AgentEntry]) -> AgentEntry? {
-        agents.first { m.isFor(tab: $0.tab, session: $0.session) }
+        agents.first { m.toSession != nil && $0.session == m.toSession } ?? agents.first { $0.tab == m.toTab }
     }
 }

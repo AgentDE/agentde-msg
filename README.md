@@ -14,7 +14,7 @@ Messages between the agents in AgentDE's tabs, whatever agent they run (Claude C
 |---|---|
 | Transport | The app listens on a Unix socket in its config folder (mode 0600), named to each tab in `AGENTDE_MSG_SOCKET`. It tells which tab is asking from the connecting process (`LOCAL_PEERPID`, then up its parents to a tab's shell), so a message can't claim to be from another agent, and nothing outside a tab can send. Without the app, the tools say so |
 | Store | `messages.json` beside the socket (mode 0600), the latest 300; handled ones are dropped first |
-| Addressing | A message goes to an agent's session when both sides know it: it follows a resumed conversation to another tab, and a new conversation in the same tab (`/clear`) doesn't get the old one's. Otherwise it goes to the tab |
+| Addressing | A message is an agent's if it was sent to its tab or to its conversation (so a session id that changed never strands it). It's delivered where its conversation runs now, else to its tab |
 | Delivery | Mid-turn: Claude Code through the hook. Otherwise the message is typed into the recipient's chat once its agent is idle, as one line saying it's from another agent with no user authority, and how to reply. Typing waits out permission prompts and your typing there, and is retried every 10 s. A message to an agent that isn't running waits until it's back in a tab |
 | Claude to Claude | Claude Code's own `SendMessage` is the usual way between two Claude sessions; `send` is for agents it can't reach, or for the record |
 

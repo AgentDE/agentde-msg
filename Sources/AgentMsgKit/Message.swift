@@ -30,16 +30,15 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
 
     public var isOpen: Bool { handledAt == nil }
 
-    /// Whether it's for the agent in `tab` running `session`. When both sides know the session, it decides: a
-    /// message to a conversation follows it to another tab, and a new conversation in the same tab (after /clear)
-    /// doesn't get the old one's mail. Otherwise the tab does.
+    /// Whether it's for the agent in `tab` running `session`: sent to that tab, or to that conversation (resumed
+    /// elsewhere). Either is enough, so a session id that changed, or was misread, never strands a message; where
+    /// it's delivered prefers the conversation (`Desk.recipientTab`).
     public func isFor(tab: String, session: String?) -> Bool { Self.same(tab, session, as: toTab, toSession) }
 
     public func isFrom(tab: String, session: String?) -> Bool { Self.same(tab, session, as: fromTab, fromSession) }
 
     static func same(_ tab: String, _ session: String?, as otherTab: String, _ otherSession: String?) -> Bool {
-        if let session, let otherSession { return session == otherSession }
-        return tab == otherTab
+        tab == otherTab || (session != nil && session == otherSession)
     }
 }
 
