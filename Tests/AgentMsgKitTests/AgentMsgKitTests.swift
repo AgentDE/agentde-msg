@@ -288,3 +288,17 @@ struct ForkTests {
     }
 }
 
+/// The app writes a reply to a client that may have given up while the app was frozen. That write must fail, not
+/// raise SIGPIPE, which ended the app twice ("exited due to SIGPIPE").
+@Suite("Writing to a closed client")
+struct ClosedClientTests {
+    @Test func aReplyToAClosedClientFailsQuietly() {
+        var fds: [Int32] = [0, 0]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        Wire.noSigpipe(fds[0])   // as the server does when it accepts a client
+        close(fds[1])            // the client gave up
+        defer { close(fds[0]) }
+        #expect(Wire.writeAll(fds[0], Data("{\"ok\":true}\n".utf8)) == false)   // without the fix, SIGPIPE ends this process
+    }
+}
+

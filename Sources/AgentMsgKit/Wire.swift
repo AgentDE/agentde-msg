@@ -41,6 +41,7 @@ public enum Wire {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
+        noSigpipe(fd)
         var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
@@ -66,6 +67,16 @@ public enum Wire {
         return address
     }
 
+    /// Makes a write to `fd` after its other end has gone fail with EPIPE instead of raising SIGPIPE. Set it as
+    /// soon as the socket exists (macOS ignores it once the peer has closed): a client that gave up while the app
+    /// was busy (a frozen main thread) closes its end, and the reply written after killed the whole app (seen twice:
+    /// "exited due to SIGPIPE").
+    public static func noSigpipe(_ fd: Int32) {
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    /// Writes all of `data`; false when the other end has gone.
     public static func writeAll(_ fd: Int32, _ data: Data) -> Bool {
         data.withUnsafeBytes { raw in
             var offset = 0

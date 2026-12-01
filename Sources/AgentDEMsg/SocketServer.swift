@@ -57,6 +57,8 @@ final class SocketServer {
     private func accept() {
         let client = Darwin.accept(fd, nil, nil)
         guard client >= 0 else { return }
+        // A client gone by the time the reply is written gets EPIPE, not a SIGPIPE that ends the app.
+        Wire.noSigpipe(client)
         queue.async { [handle, handlerQueue] in
             defer { close(client) }
             var tv = timeval(tv_sec: 5, tv_usec: 0)
